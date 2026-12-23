@@ -98,3 +98,5 @@ h3{font-size:18px;margin:22px 0 0}.tim{text-align:right;flex:none;font-variant-n
 @media(min-width:760px){#sheet{left:12px;right:auto;bottom:22px;width:400px;border-radius:18px;padding:16px;max-height:calc(100dvh - 170px)}}
 @media(max-width:759px){body.plan #side{display:none}body.up #side{bottom:calc(var(--sh,200px) + 14px)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.tag{background:var(--navy);color:#fff;font-weight:700;font-size:13px;line-height:1;padding:6px 9px;border-radius:8px;white-space:nowrap;box-shadow:0 1px 4px #0006}
+.leaflet-route-pane{pointer-events:none}

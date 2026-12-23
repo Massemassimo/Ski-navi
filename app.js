@@ -65,7 +65,7 @@ async function pullLive(force) {
 }
 
 /* ---------- Karte ---------- */
-let gA, gP, gL, gR, gMark, rA, rT, meM, meC, meHead;
+let gA, gP, gL, gR, gS, rR, gMark, rA, rT, meM, meC, meHead;
 const ll = i => [D.nodes[i][0], D.nodes[i][1]];
 const cls = l => fresh() ? stL(l) : 'unknown';
 function initMap() {
@@ -74,10 +74,11 @@ function initMap() {
   L.control.attribution({ prefix: false, position: 'bottomleft' }).addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende · Status: <a href="https://liftradar.eu">LiftRadar</a> · <a href="#" id="info">Info</a>').addTo(map);
   ['relief', 'area', 'line', 'route'].forEach((n, i) => { map.createPane(n).style.zIndex = 210 + i * 20; });
   rA = L.canvas({ pane: 'area', padding: .3 }); rT = L.canvas({ pane: 'line', padding: .3, tolerance: 12 });
+  rR = L.canvas({ pane: 'route', padding: .3 });
   L.imageOverlay('data/relief.webp', b, { pane: 'relief' }).addTo(map);
   D.roads.forEach(r => L.polyline(r, { renderer: rA, pane: 'area', color: '#b9a98a', weight: 2, opacity: .8, interactive: false }).addTo(map));
   D.rail.forEach(r => L.polyline(r, { renderer: rA, pane: 'area', color: '#59636e', weight: 1.5, dashArray: '6 4', interactive: false }).addTo(map));
-  gA = L.layerGroup().addTo(map); gP = L.layerGroup().addTo(map); gL = L.layerGroup().addTo(map); gR = L.layerGroup().addTo(map); gMark = L.layerGroup().addTo(map);
+  gA = L.layerGroup().addTo(map); gP = L.layerGroup().addTo(map); gL = L.layerGroup().addTo(map); gS = L.layerGroup().addTo(map); gR = L.layerGroup().addTo(map); gMark = L.layerGroup().addTo(map);
   const v = store.get('view');
   if (v) map.setView(v.c, v.z); else map.fitBounds([[47.428, 12.155], [47.528, 12.325]]);
   map.on('moveend', () => { store.set('view', { c: map.getCenter(), z: map.getZoom() }); marks(); });
@@ -87,16 +88,41 @@ function initMap() {
 }
 // Während eines laufenden Zooms ignoriert Leaflet neue Ausschnitte, deshalb warten
 const fit_ = (b, o) => { const f = () => map.fitBounds(b, { ...o, animate: false }); map._animatingZoom ? map.once('zoomend', () => setTimeout(f)) : f(); };
+// Linie mit Richtungspfeilen. every: Abstand in Pixeln, at: feste Stellen als Anteil der Länge
+const Arrow = L.Polyline.extend({
+  _updatePath() {
+    L.Polyline.prototype._updatePath.call(this);
+    const R = this._renderer, c = R._ctx, o = this.options; if (!R._drawing || !o.arrow || !this._parts.length) return;
+    const B = R._bounds.pad(.02);
+    for (const pts of this._rings) {
+      const at = [0]; for (let k = 1; k < pts.length; k++) at[k] = at[k - 1] + pts[k].distanceTo(pts[k - 1]);
+      const T = at.at(-1), S = o.arrow, pos = []; if (T < 26) continue;
+      if (S.at && T > 450) { const n = Math.round(T / 180); for (let i = 0; i < n; i++) if (n % 2 === 0 || i !== n >> 1) pos.push((i + .5) * T / n); } else if (S.at && T > 110) pos.push(...S.at.map(f => f * T)); else if (S.at || T < S.every) pos.push(T * (S.at ? .8 : .5)); else { const n = Math.floor(T / S.every); for (let i = 0; i < n; i++) pos.push((i + .5) * T / n); }
+      let k = 1; c.save(); c.setLineDash([]); c.globalAlpha = 1; c.lineJoin = 'round';
+      for (const q of pos) {
+        while (k < pts.length - 1 && at[k] < q) k++;
+        const pt = m => { let j = k; while (j > 1 && at[j - 1] > m) j--; while (j < pts.length - 1 && at[j] < m) j++; const f = Math.max(0, Math.min(1, (m - at[j - 1]) / (at[j] - at[j - 1] || 1))); return [pts[j - 1].x + (pts[j].x - pts[j - 1].x) * f, pts[j - 1].y + (pts[j].y - pts[j - 1].y) * f]; };
+        const p = pt(q); if (!B.contains(L.point(p))) continue;
+        const a = pt(q - 7), b = pt(q + 7), w = Math.atan2(b[1] - a[1], b[0] - a[0]), z = S.size;
+        c.save(); c.translate(p[0], p[1]); c.rotate(w); c.beginPath(); c.moveTo(z, 0); c.lineTo(-z * .75, z * .85); c.lineTo(-z * .3, 0); c.lineTo(-z * .75, -z * .85); c.closePath();
+        c.lineWidth = 3; c.strokeStyle = S.edge || '#fff'; c.stroke(); c.fillStyle = S.fill; c.fill(); c.restore();
+      }
+      c.restore();
+    }
+  }
+});
+const arrowed = (g, o) => new Arrow(g, o);
 const weight = () => { const z = map.getZoom(); return z < 13 ? 1.6 : z < 14 ? 2.4 : z < 15.5 ? 3.6 : 5; };
+const stage = () => { const z = map.getZoom(); return [weight(), z >= 12.5, z >= 13, z >= 14, z >= 14.5].join(); };
 const vis = d => filt[d === 'novice' || d === 'unknown' ? 'easy' : d];
-let wz = 0;
+let wz = 0, st = '';
 function draw() {
-  gA.clearLayers(); gP.clearLayers(); gL.clearLayers(); wz = weight();
+  gA.clearLayers(); gP.clearLayers(); gL.clearLayers(); wz = weight(); st = stage();
   D.areas.forEach(a => { const d = a.d === 'expert' || a.d === 'freeride' ? 'route' : a.d; if (vis(d)) L.polygon(a.g, { renderer: rA, pane: 'area', stroke: false, fillColor: COL[d] || COL.unknown, fillOpacity: .13, interactive: false }).addTo(gA); });
   D.pistes.forEach((p, i) => {
     if (!vis(p.d)) return;
     const shut = fresh() && stP(p) === 'closed'; if (filt.openOnly && shut) return;
-    L.polyline(p.p.map(ll), { renderer: rT, pane: 'line', color: COL[p.d] || COL.unknown, weight: wz, opacity: shut ? .4 : .95, dashArray: shut ? '3 7' : p.d === 'route' ? '10 6' : null })
+    arrowed(p.p.map(ll), { arrow: !p.both && map.getZoom() >= 13 ? { every: 120, size: map.getZoom() < 14.5 ? 6 : 8, fill: COL[p.d] || COL.unknown } : null, renderer: rT, pane: 'line', color: COL[p.d] || COL.unknown, weight: wz, opacity: shut ? .4 : .95, dashArray: shut ? '3 7' : p.d === 'route' ? '10 6' : null })
       .on('click', e => { L.DomEvent.stop(e); hit(items.find(x => x.k === 'piste' && x.i.includes(i)) || { k: 'piste', i: [i], n: p.n || 'Piste ohne Namen', c: ll(p.p[0]) }); }).addTo(gP);
   });
   D.lifts.forEach((l, i) => {
@@ -104,7 +130,7 @@ function draw() {
     const s = cls(l); if (filt.openOnly && s === 'closed') return;
     const c = l.lr ? '#14212e' : '#7b8794', g = l.p.map(ll);
     L.polyline(g, { renderer: rT, pane: 'line', color: '#fff', weight: wz + 3, opacity: .75, interactive: false }).addTo(gL);
-    L.polyline(g, { renderer: rT, pane: 'line', color: s === 'closed' ? '#c4161c' : c, weight: Math.max(2, wz - .6), dashArray: s === 'closed' ? '6 6' : null })
+    arrowed(g, { arrow: map.getZoom() >= 12.5 ? { at: [.22, .8], size: map.getZoom() < 14 ? 6.5 : 9, fill: s === 'closed' ? '#c4161c' : c } : null, renderer: rT, pane: 'line', color: s === 'closed' ? '#c4161c' : c, weight: Math.max(2, wz - .6), dashArray: s === 'closed' ? '6 6' : null })
       .on('click', e => { L.DomEvent.stop(e); hit(items.find(x => x.k === 'lift' && x.i[0] === i)); }).addTo(gL);
   });
   marks();
@@ -112,7 +138,7 @@ function draw() {
 const mk = (c, html, z, it, extra = '') => L.marker(c, { icon: L.divIcon({ html: `<div class="mk ${extra}">${html}</div>`, iconSize: [0, 0] }), zIndexOffset: z, keyboard: false, interactive: !!it }).on('click', e => { if (it) { L.DomEvent.stop(e); hit(it); } }).addTo(gMark);
 function marks() {
   if (!gMark) return;
-  if (weight() !== wz) { draw(); return; }
+  if (stage() !== st) { draw(); return; }
   gMark.clearLayers();
   const z = map.getZoom(), b = map.getBounds().pad(.1), size = map.getSize();
   // Bedienelemente gelten als belegt, damit nichts darunter verschwindet
@@ -223,29 +249,41 @@ function choose(x) { $('q').value = ''; showRes(); $('q').blur(); hit(x, true); 
 
 /* ---------- Blatt unten ---------- */
 const sheet = (h, c = '') => { const s = $('sheet'); s.className = c; document.body.classList.toggle('plan', c === 'plan'); s.innerHTML = h; s.hidden = false; s.scrollTop = 0; document.body.classList.add('up'); document.documentElement.style.setProperty('--sh', Math.min(s.offsetHeight, innerHeight * .62) + 'px'); if (Math.abs(s.offsetHeight - (sheet.h || 0)) > 40) { sheet.h = s.offsetHeight; setTimeout(marks); } };
-const closeSheet = () => { sheet.h = 0; setTimeout(marks); $('sheet').hidden = true; document.body.classList.remove('up', 'plan'); pick = null; };
+const closeSheet = () => { gS?.clearLayers(); sheet.h = 0; setTimeout(marks); $('sheet').hidden = true; document.body.classList.remove('up', 'plan'); pick = null; };
 const head = (x, t) => `<div class="hd">${x}<h2>${t}</h2><button class="x" data-a="close" aria-label="Schließen">×</button></div>`;
 const fact = (a, b, c = '') => b ? `<div><dt>${a}</dt><dd class="${c}">${b}</dd></div>` : '';
 let cur = null;
 function fly(c, z = 15.5) { const up = innerWidth < 760 ? innerHeight * .16 : 0, zz = Math.max(map.getZoom(), z), p = map.project(c, zz).add([0, up]); map.setView(map.unproject(p, zz), zz, { animate: !matchMedia('(prefers-reduced-motion:reduce)').matches }); }
+// Ausgewählte Strecke hervorheben und beide Enden beschriften
+function selectOn(x) {
+  gS.clearLayers(); if (x.k !== 'lift' && x.k !== 'piste') return;
+  const w = x.k === 'lift' ? [D.lifts[x.i[0]].p] : x.i.map(i => D.pistes[i].p), ends = w.flatMap(p => [p[0], p.at(-1)]);
+  const hi = ends.reduce((a, b) => D.nodes[b][2] > D.nodes[a][2] ? b : a), lo = ends.reduce((a, b) => D.nodes[b][2] < D.nodes[a][2] ? b : a);
+  w.forEach(p => L.polyline(p.map(ll), { renderer: rA, pane: 'area', color: '#ffd21f', weight: wz + 12, opacity: .95, interactive: false }).addTo(gS));
+  if (hi === lo || D.nodes[hi][2] - D.nodes[lo][2] < 2) return;
+  const dy = D.nodes[hi][0] >= D.nodes[lo][0] ? 1 : -1; // Schild vom Streckenverlauf weg setzen
+  [[hi, 'Oben', dy], [lo, 'Unten', -dy]].forEach(([n, t, d]) => L.marker(ll(n), { icon: L.divIcon({ html: `<div class="mk" style="top:${-22 * d}px"><div class="tag">${t}, ${Math.round(D.nodes[n][2])} m</div></div>`, iconSize: [0, 0] }), interactive: false, zIndexOffset: 1500 }).addTo(gS));
+}
 function hit(x, move) {
   if (!x) return; if (pick) { setPoint(x); return; } if (nav) return;
-  cur = x;
-  if (move) fly(x.k === 'lift' ? x.m : x.c, x.k === 'place' ? 14 : 15.5);
+  cur = x; selectOn(x);
+  const track = x.k === 'lift' || x.k === 'piste'; if (move && !track) fly(x.c, x.k === 'place' ? 14 : 15.5);
   let b = '';
   if (x.k === 'lift') {
     const l = isLift(x), a = D.nodes[l.p[0]][2], z = D.nodes[l.p.at(-1)][2], s = stL(l);
-    b = `<dl class="facts">${l.lr ? (fresh() ? fact('Status', SN[s], 'st-' + s) : fact('Status', 'Heute unbekannt')) : fact('Status', 'Unbekannt')}${fact('Lifttyp', LN[l.t] + (l.o > 1 ? `, ${l.o} Plätze` : ''))}${fact('Nummer', esc(l.r))}${fact('Länge', km(x.len))}${fact('Höhe', `${Math.round(a)} bis ${Math.round(z)} m`)}</dl>`;
+    b = `<dl class="facts">${l.lr ? (fresh() ? fact('Status', SN[s], 'st-' + s) : fact('Status', 'Heute unbekannt')) : fact('Status', 'Unbekannt')}${fact('Lifttyp', LN[l.t] + (l.o > 1 ? `, ${l.o} Plätze` : ''))}${fact('Nummer', esc(l.r))}${fact('Länge', km(x.len))}${fact('Unten', `${Math.round(a)} m`)}${fact('Oben', `${Math.round(z)} m`)}${fact('Fahrt', l.both ? 'Bergauf, meist auch bergab' : 'Nur bergauf')}</dl>`;
     b += `<p class="mut">${!l.lr ? 'Dieser Lift steht nicht in der Statusliste der SkiWelt. Er kann zu einem anderen Skigebiet gehören und einen anderen Skipass brauchen.' : fresh() ? `Stand ${stamp()}, Quelle LiftRadar.` : status ? `Letzter bekannter Stand: ${SN[s].toLowerCase()} (${stamp()}).` : ''}</p>`;
   } else if (x.k === 'piste') {
     const s = x.i.map(i => stP(D.pistes[i])), u = s.every(v => v === s[0]) ? s[0] : 'part', z = x.i.flatMap(i => [D.nodes[D.pistes[i].p[0]][2], D.nodes[D.pistes[i].p.at(-1)][2]]);
-    b = `<dl class="facts">${fact('Status', fresh() ? SN[u] === SN.part && !s.includes('closed') ? 'Teils ohne Status' : SN[u] : 'Heute unbekannt', fresh() ? 'st-' + u : '')}${fact('Schwierigkeit', DN[x.d])}${fact('Nummer', esc(x.r))}${fact('Länge auf der Karte', km(x.i.reduce((a, i) => a + D.pistes[i].len, 0)))}${fact('Höhe', `${Math.round(Math.max(...z))} bis ${Math.round(Math.min(...z))} m`)}</dl>${status ? `<p class="mut">Stand ${stamp()}, Quelle LiftRadar.</p>` : ''}${myTimes(x)}`;
+    b = `<dl class="facts">${fact('Status', fresh() ? SN[u] === SN.part && !s.includes('closed') ? 'Teils ohne Status' : SN[u] : 'Heute unbekannt', fresh() ? 'st-' + u : '')}${fact('Schwierigkeit', DN[x.d])}${fact('Nummer', esc(x.r))}${fact('Länge auf der Karte', km(x.i.reduce((a, i) => a + D.pistes[i].len, 0)))}${fact('Oben', `${Math.round(Math.max(...z))} m`)}${fact('Unten', `${Math.round(Math.min(...z))} m`)}${x.i.every(i => D.pistes[i].both) ? fact('Verlauf', 'Fast eben') : ''}</dl>${status ? `<p class="mut">Stand ${stamp()}, Quelle LiftRadar.</p>` : ''}${myTimes(x)}`;
   } else {
     const web = x.w && /^https?:/.test(x.w) ? `<a class="btn" style="text-align:center;text-decoration:none;color:inherit;line-height:30px" href="${esc(x.w)}" target="_blank" rel="noopener">Website</a>` : '';
     b = `<dl class="facts">${fact('Art', PK[x.k])}${fact('Höhe', x.c[2] && x.c[2] + ' m')}${fact('Telefon', x.tel && `<a href="tel:${esc(x.tel.replace(/[^+\d]/g, ''))}">${esc(x.tel)}</a>`)}</dl>${x.k === 'hut' || x.k === 'food' ? '<p class="mut">Ob heute geöffnet ist, weiß die Karte nicht. Ruf im Zweifel kurz an.</p>' : ''}`;
     if (web) b += `<div class="acts">${web}</div>`;
   }
   sheet(`${head(icon(x), esc(x.n))}${b}<div class="acts"><button class="btn go" data-a="to">Route hierher</button><button class="btn" data-a="from">Als Start</button></div>`);
+  // Lift oder Piste ganz zeigen, damit oben und unten im Bild sind
+  if (move && track) { follow = false; fit_(L.latLngBounds((x.k === 'lift' ? [D.lifts[x.i[0]].p] : x.i.map(i => D.pistes[i].p)).flat().map(ll)), { paddingTopLeft: [innerWidth >= 760 ? 430 : 40, 150], paddingBottomRight: [80, innerWidth < 760 ? $('sheet').offsetHeight + 40 : 50], maxZoom: 16 }); }
 }
 function pointSheet(e) { if (nav || pick) return; cur = { k: 'pt', n: 'Punkt auf der Karte', c: [e.lat, e.lng] }; sheet(`${head('', 'Punkt auf der Karte')}<div class="acts"><button class="btn go" data-a="to">Route hierher</button><button class="btn" data-a="from">Als Start</button></div>`); }
 
@@ -272,13 +310,13 @@ const stepIcon = s => s.t === 'walk' ? `<span class="ic place">${ICON.walk}</spa
 const stepSub = s => s.t === 'walk' ? `${km(s.m)}, ${min(s.s)}` : s.t === 'lift' ? `${s.down ? 'Talfahrt mit der ' : ''}${LN[D.lifts[s.f].t]}, etwa ${min(s.s)} mit Einstieg${fresh() && stL(D.lifts[s.f]) === 'open' ? ', offen' : stL(D.lifts[s.f]) === 'closed' ? ', geschlossen' : ', Status unbekannt'}` : `${DN[s.d]}, ${km(s.m)}`;
 function paintRoute(fit) {
   gR.clearLayers(); const all = [];
-  route.steps.forEach(s => { const p = s.pts.map(q => [q[0], q[1]]); all.push(...p); L.polyline(p, { pane: 'route', color: '#12304f', weight: 11, opacity: .95, interactive: false }).addTo(gR); });
-  route.steps.forEach(s => L.polyline(s.pts.map(q => [q[0], q[1]]), { pane: 'route', color: '#ffd21f', weight: 6, dashArray: s.t === 'lift' ? '2 9' : null, interactive: false }).addTo(gR));
+  route.steps.forEach(s => { const p = s.pts.map(q => [q[0], q[1]]); all.push(...p); L.polyline(p, { renderer: rR, pane: 'route', color: '#12304f', weight: 11, opacity: .95, interactive: false }).addTo(gR); });
+  route.steps.forEach(s => arrowed(s.pts.map(q => [q[0], q[1]]), { renderer: rR, arrow: { every: 100, size: 9, fill: '#12304f', edge: '#ffd21f' }, pane: 'route', color: '#ffd21f', weight: 6, dashArray: s.t === 'lift' ? '2 9' : null, interactive: false }).addTo(gR));
   if (all.length) { [all[0], all.at(-1)].forEach(c => L.marker(c, { icon: L.divIcon({ html: '<div class="mk"><div class="end"></div></div>', iconSize: [0, 0] }), interactive: false, zIndexOffset: 900 }).addTo(gR));
     if (fit) follow = false; if (fit) fit_(L.latLngBounds(all), { paddingTopLeft: [innerWidth >= 760 ? 430 : 30, 115], paddingBottomRight: [70, innerWidth < 760 ? innerHeight * .64 : 40], maxZoom: 16 }); }
 }
 function planSheet() {
-  let r = '';
+  gS.clearLayers(); let r = '';
   if (route && route.err) r = `<p class="warn">${{ gps: 'Dein Standort ist noch nicht bekannt. Schalte ihn ein oder wähle einen Start auf der Karte.', start: 'Der Start liegt zu weit von Pisten und Liften entfernt. Wähle einen Start im Skigebiet.', ziel: 'Das Ziel liegt zu weit von Pisten und Liften entfernt.', weg: 'Mit diesen Einstellungen gibt es keinen durchgehenden Weg. Erlaube schwierigere Pisten oder geschlossene Lifte, um einen zu sehen.' }[route.err]}</p>`;
   else if (route) {
     const n = route.steps.filter(s => s.t === 'lift'), un = n.filter(s => !fresh() || stL(D.lifts[s.f]) !== 'open').length, pm = route.steps.filter(s => s.t === 'piste').reduce((a, s) => a + s.m, 0);
