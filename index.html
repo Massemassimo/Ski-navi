@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Pistenkarte Wilder Kaiser</title>
+<meta name="claude:search" content="Interaktive Skikarte von oben für das Skigebiet am Wilden Kaiser und im Brixental in Tirol. Man zoomt über ein verschneites Reliefbild mit Pisten, Liften und Hütten, sieht den Liftstatus mit Uhrzeit, sucht nach Namen und plant Routen über Lifte und Pisten. Auch: Pistenplan, Ski-Navi, Skigebietskarte.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12304f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pistenkarte">
+<meta name="description" content="Private, inoffizielle Karte: Pisten, Lifte, Hütten und Routen am Wilden Kaiser.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map" role="application" aria-label="Karte"></div>
+<div id="load"><b>Karte wird geladen</b><span id="loadt"></span></div>
+
+<header id="top">
+  <div class="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input id="q" type="search" placeholder="Lift, Piste oder Hütte suchen" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Suche">
+    <button id="qx" aria-label="Suche leeren" hidden>×</button>
+  </div>
+  <div id="res" hidden></div>
+  <button id="stat" aria-live="polite"></button>
+</header>
+
+<nav id="side">
+  <button id="bLay" aria-label="Ansicht einstellen"><svg viewBox="0 0 24 24"><path d="m12 4 9 5-9 5-9-5zM3 14l9 5 9-5"/></svg></button>
+  <button id="bGps" aria-label="Mein Standort" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20.5 3.5 3.5 11l7.2 2.3L13 20.5z"/></svg></button>
+  <button id="bNav" aria-label="Route planen"><svg viewBox="0 0 24 24"><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><path d="M8.5 18.5H16a3.2 3.2 0 0 0 0-6.5H8a3.2 3.2 0 0 1 0-6.5h7.5"/></svg></button>
+</nav>
+<section id="sheet" hidden aria-live="polite"></section>
+<div id="toast" role="status" hidden></div>
+<noscript>Diese Karte braucht JavaScript.</noscript>
+<script src="vendor/leaflet.js"></script>
+<script src="route.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
