@@ -72,13 +72,13 @@
       for (const e of g.adj[u]) {
         if (e.t === 'piste' && RANK[g.d.pistes[e.f].d] > max) continue;
         if (e.t !== 'walk' && off(e.t, e.f)) continue;
-        const x = c + e.s;
-        if (x < D[e.to]) { D[e.to] = x; prev[e.to] = { u, e }; push(x, e.to); }
+        const w = opt.cost ? opt.cost(e) : e.s, x = c + w;
+        if (x < D[e.to]) { D[e.to] = x; prev[e.to] = { u, e, w }; push(x, e.to); }
       }
     }
     if (bi < 0) return { err: 'weg' };
     const es = []; let u = bi;
-    while (prev[u] && prev[u].e) { es.push(prev[u].e); u = prev[u].u; }
+    while (prev[u] && prev[u].e) { es.push({ ...prev[u].e, s: prev[u].w }); u = prev[u].u; }
     es.reverse();
     const s0 = prev[u].start, t0 = T.find(t => t.i === bi), steps = [];
     const same = (a, e) => a && a.t === e.t && (e.t === 'walk' || a.f === e.f || (e.t === 'piste' && key(g.d.pistes[a.f]) && key(g.d.pistes[a.f]) === key(g.d.pistes[e.f])));
@@ -113,6 +113,6 @@
     // Winzige Verbindungen zwischen zwei Liften nicht einzeln ansagen
     return { steps: out, s: steps.reduce((a, x) => a + x.s, 0), m: steps.reduce((a, x) => a + x.m, 0) };
   }
-  const api = { build, find, snap, dist, RANK };
+  const api = { build, find, snap, dist, RANK, SPEED, LIFT, BOARD };
   if (typeof module !== 'undefined') module.exports = api; else root.Route = api;
 })(typeof self !== 'undefined' ? self : this);

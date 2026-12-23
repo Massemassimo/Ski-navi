@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Pistenkarte Wilder Kaiser</title>
-<meta name="claude:search" content="Interaktive Skikarte von oben für das Skigebiet am Wilden Kaiser und im Brixental in Tirol. Man zoomt über ein verschneites Reliefbild mit Pisten, Liften und Hütten, sieht den Liftstatus mit Uhrzeit, sucht nach Namen und plant Routen über Lifte und Pisten. Auch: Pistenplan, Ski-Navi, Skigebietskarte.">
+<meta name="claude:search" content="Interaktive Skikarte von oben für das Skigebiet am Wilden Kaiser und im Brixental in Tirol. Man zoomt über ein verschneites Reliefbild mit Pisten, Liften und Hütten, sieht den Liftstatus mit Uhrzeit, sucht nach Namen, plant Routen und zeichnet eigene Fahrten mit Pausen, Durchschnitt und Bestzeit je Piste auf. Auch: Pistenplan, Ski-Navi, Skigebietskarte.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#12304f">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -27,18 +27,23 @@
   </div>
   <div id="res" hidden></div>
   <button id="stat" aria-live="polite"></button>
+  <button id="rec" hidden></button>
 </header>
 
 <nav id="side">
+  <button id="bRec" aria-label="Meine Fahrten" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 2.5h5"/></svg></button>
   <button id="bLay" aria-label="Ansicht einstellen"><svg viewBox="0 0 24 24"><path d="m12 4 9 5-9 5-9-5zM3 14l9 5 9-5"/></svg></button>
   <button id="bGps" aria-label="Mein Standort" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20.5 3.5 3.5 11l7.2 2.3L13 20.5z"/></svg></button>
   <button id="bNav" aria-label="Route planen"><svg viewBox="0 0 24 24"><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><path d="M8.5 18.5H16a3.2 3.2 0 0 0 0-6.5H8a3.2 3.2 0 0 1 0-6.5h7.5"/></svg></button>
 </nav>
 <section id="sheet" hidden aria-live="polite"></section>
+<div id="pocket" hidden><div id="pockt"></div><button id="punl">Zum Entsperren gedrückt halten</button></div>
+<input id="bfile" type="file" accept="application/json,.json" hidden>
 <div id="toast" role="status" hidden></div>
 <noscript>Diese Karte braucht JavaScript.</noscript>
 <script src="vendor/leaflet.js"></script>
 <script src="route.js"></script>
+<script src="track.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

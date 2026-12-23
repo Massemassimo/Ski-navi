@@ -5,7 +5,7 @@ const T={html:'text/html',js:'text/javascript',css:'text/css',json:'application/
 const srv=http.createServer((q,r)=>{let p=decodeURIComponent(q.url.split('?')[0]);if(p.endsWith('/'))p+='index.html';const f=path.join(root,p);if(!fs.existsSync(f)){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':T[f.split('.').pop()]||'text/plain'});fs.createReadStream(f).pipe(r)});
 (async()=>{await new Promise(r=>srv.listen(8123,r));
 const b=await chromium.launch(),c=await b.newContext({...devices['iPhone 13'],defaultBrowserType:undefined,geolocation:{latitude:47.4889,longitude:12.2560,accuracy:12},permissions:['geolocation'],locale:'de-AT',timezoneId:'Europe/Vienna'});
-const live=fs.readFileSync(path.join(__dirname,'../raw/at_skiwelt.details.json'));let hits=0;
+const live=fs.readFileSync(path.join(__dirname,'../data/status.json'));let hits=0;
 await c.route('https://liftradar.eu/**',r=>{hits++;r.fulfill({body:live,contentType:'application/json',headers:{'access-control-allow-origin':'*'}})});
 const p=await c.newPage(),err=[];p.on('pageerror',e=>err.push(e.message));p.on('console',m=>m.type()=='error'&&err.push(m.text()));
 const shot=n=>p.screenshot({path:`${out}/${n}.jpg`,type:'jpeg',quality:70});

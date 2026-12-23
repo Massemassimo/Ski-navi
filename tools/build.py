@@ -88,16 +88,22 @@ def lrmatch(refs,name,d):
     return c
 for e in E:
     t=e.get('tags',{})
-    if t.get('piste:type') not in('downhill','connection','snow_park') or any(k.startswith('disused:piste') or k in('piste:abandoned',) for k in t) or t.get('abandoned')=='yes' or t.get('piste:status') in('abandoned','closed'): continue
+    if t.get('piste:type') not in('downhill','connection','snow_park') or any(k.startswith('disused:piste') for k in t) or t.get('piste:abandoned')=='yes' or t.get('abandoned')=='yes' or t.get('piste:status') in('abandoned','closed'): continue
     d=t.get('piste:difficulty') or ('easy' if t['piste:type']=='connection' else 'unknown')
     r=(t.get('piste:ref') or t.get('ref') or '').strip();n=(t.get('piste:name') or t.get('name') or '').strip()
     if r and n.startswith(r[:2]): n=REFONLY.sub('',n)
+    q=re.match(r'^(\d{1,3}[a-f]?)\s*[-–]?\s+(?=\D)',n) or re.search(r'\b(\d{2,3}[a-f])\b',n)
+    if not r and q and 'rennstrecke' not in n.lower(): r=q[1];n=REFONLY.sub('',n)   # Nummer steht nur im Namen
     if n==r or re.fullmatch(r'\d+[a-z]?',n): r=r or n;n=''
     refs=[x for x in re.split(r'[;,]\s*|\s+und\s+',r) if x]
     m=lrmatch(refs,n,d) if not re.match(r'^[A-E]\d',r) else []
     if m and all(q['difficulty']=='ski_route' for q in m) or re.search(r'skiroute',n.lower()): d='route'
     elif d in('expert','freeride'): d='route'
     if m and not n and len({q['name'] for q in m})==1: n=m[0]['name']
+    if not r and n: # Nummer aus der Statusliste, nur bei eindeutigem Namen
+        c={q['ref'] for q in LR['slopes'] if q['ref']!='0' and norm(q['name'])==norm(n)}
+        if norm(n)=='familienabfahrt' and e['type']=='way' and e['geometry'][0]['lat']<47.43: c={'110c'}  # Westendorf hat die Nummern ab 110
+        if len(c)==1: r=c.pop();m=m or lrmatch([r],n,d)
     if e['type']=='relation':
         o=[[[p['lat'],p['lon']] for p in q['geometry']] for q in e['members'] if q['type']=='way' and q['role']!='inner']
         areas+= [dict(d=d,g=[[round(a,5),round(b,5)] for a,b in g]) for g in o if len(g)>3 and g[0]==g[-1] and all(S<=a<=N_ and W<=b<=Ea for a,b in g)];continue
