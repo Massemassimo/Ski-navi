@@ -80,9 +80,10 @@ h3{font-size:18px;margin:22px 0 0}.tim{text-align:right;flex:none;font-variant-n
 #punl{min-height:64px;padding:0 26px;border:2px solid #56616c;border-radius:32px;font-weight:600;transition:background 1.5s linear}#punl.hold{background:#56616c;color:#fff}
 /* Kartenzeichen */
 .leaflet-div-icon{background:none;border:0}
-.badge{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px #0006;background:var(--unk)}
+.badge{height:26px;min-width:26px;padding:0 3px;border-radius:7px;display:flex;align-items:center;justify-content:center;gap:3px;border:2px solid #fff;box-shadow:0 1px 4px #0006;background:var(--unk);color:#fff;font-size:13px;line-height:1;white-space:nowrap}
+.badge svg{width:18px;height:18px;flex:none}.badge b{padding-right:3px}
+.badge.mini{height:18px;min-width:18px;padding:0 3px;border-width:1.5px;font-size:12px;border-radius:5px}.badge.mini svg{width:12px;height:12px}.badge.mini b{padding:0}
 .badge.open{background:var(--open)}.badge.closed{background:var(--shut)}
-.far .badge{width:18px;height:18px}.far .lbl{display:none}
 .other .badge{opacity:.75}
 .mk{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center}
 .lbl{position:absolute;top:100%;margin-top:1px;white-space:nowrap;font-weight:600;font-size:13px;line-height:1.1;color:var(--ink);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff,0 0 5px #fff}
@@ -100,3 +101,9 @@ h3{font-size:18px;margin:22px 0 0}.tim{text-align:right;flex:none;font-variant-n
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .tag{background:var(--navy);color:#fff;font-weight:700;font-size:13px;line-height:1;padding:6px 9px;border-radius:8px;white-space:nowrap;box-shadow:0 1px 4px #0006}
 .leaflet-route-pane{pointer-events:none}
+.pi button{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;font-size:15px;text-align:left}
+#sheet.nav .now div>span{display:block;font-size:16px;margin-top:3px}
+.nxt{display:flex;gap:12px;align-items:center;margin-top:14px;padding:10px 12px;border-radius:12px;background:#ffffff1a}.nxt b{display:block;font-weight:600}.nxt span:not(.ic){font-size:15px}
+.nxt.soon{background:var(--sig);color:var(--ink)}
+#sheet a:not(.btn){color:#0b4f9e}
+@media(max-width:759px){#sheet.info{max-height:46dvh}}

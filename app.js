@@ -18,6 +18,7 @@ const ICON = {
   walk: '<svg viewBox="0 0 24 24"><path d="M12 4v0M12 8v6l-3 6M12 14l3 6M8 11l4-3 4 3"/></svg>',
   hut: '<svg viewBox="0 0 24 24"><path d="M3 12 12 5l9 7M6 11v8h12v-8"/></svg>', food: '<svg viewBox="0 0 24 24"><path d="M8 4v16M5 4v5h6V4M16 20V4c3 1 3 7 0 9"/></svg>',
   peak: '<svg viewBox="0 0 24 24"><path d="m3 19 9-14 9 14z"/></svg>', place: '<svg viewBox="0 0 24 24"><path d="M12 21s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/></svg>', parking: 'P' };
+let HOURS = null;
 let D, G, map, status = null, items = [], filt = Object.assign({ easy: 1, intermediate: 1, advanced: 1, route: 1, hut: 1, other: 1, openOnly: 0 }, store.get('filt'));
 let opt = Object.assign({ max: 3, avoid: 1, sw: 1 }, store.get('opt'));
 let from = null, to = null, pick = null, route = null, me = null, watch = null, follow = false, nav = null, wake = null, offline = false;
@@ -40,6 +41,11 @@ function stP(p) {
   return s.every(x => x === s[0]) ? s[0] : 'unknown';
 }
 const stamp = () => { const d = new Date(status.at), t = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' }); return sameDay(d) ? `heute ${t}` : `${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Vienna' })} ${t}`; };
+// Betriebszeiten: Momentaufnahme aus data/hours.json, in Minuten nach Mitternacht (Ortszeit Tirol)
+const mins = t => { const [h, m] = t.split(':'); return h * 60 + +m; };
+const nowMin = () => mins(new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' }));
+const hoursOf = l => HOURS?.lifts[l.lr] || null;
+const hoursDay = () => { const [, m, d] = HOURS.date.split('-'); return `${+d}.${+m}.`; };
 function paintStat() {
   const e = $('stat');
   if (!status) { e.className = 'old'; e.innerHTML = '<i></i>Liftstatus unbekannt'; return; }
@@ -48,6 +54,7 @@ function paintStat() {
   e.innerHTML = fresh() ? `<i></i>${o} von ${n.length} Liften offen, Stand ${stamp()}` : `<i></i>Letzter Liftstatus: ${stamp()}`;
 }
 async function loadStatus() {
+  try { HOURS = await (await fetch('data/hours.json')).json(); } catch {}
   useStatus(store.get('live'));
   try { useStatus(await (await fetch('data/status.json')).json()); } catch {}
 }
@@ -143,7 +150,7 @@ function marks() {
   const z = map.getZoom(), b = map.getBounds().pad(.1), size = map.getSize();
   // Bedienelemente gelten als belegt, damit nichts darunter verschwindet
   const taken = ['.search', '#stat', '#rec', '#side', '#sheet'].map(q => document.querySelector(q).getBoundingClientRect()).filter(r => r.width).map(r => [r.left, r.top, r.right, r.bottom]);
-  const px = c => map.latLngToContainerPoint(c), hits = r => taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
+  const ui = taken.slice(), px = c => map.latLngToContainerPoint(c), hits = r => taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
   const box = (p, w, h) => [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2];
   const free = (p, w, h) => { const r = box(p, w, h); if (hits(r)) return false; taken.push(r); return true; };
   const inb = x => b.contains([(x.m || x.c)[0], (x.m || x.c)[1]]), names = [];
@@ -152,19 +159,25 @@ function marks() {
     const big = x.v !== 'hamlet'; if ((big ? z < 11 : z < 15) || !free(px(x.c), x.n.length * 8, 20)) continue;
     mk(x.c, `<div class="pl ${big ? '' : 's'}">${esc(x.n)}</div>`, 100, x);
   }
-  for (const x of items) if (x.k === 'lift' && inb(x)) {
+  if (z >= 12.25) for (const x of items) if (x.k === 'lift') {
     const l = D.lifts[x.i[0]]; if (!l.lr && (!filt.other || z < 13)) continue;
     const s = cls(l); if (filt.openOnly && s === 'closed') continue;
     if (z < 13.5 && (l.k === 'drag' || l.k === 'carpet')) continue;
-    const far = z < 13, p = px(x.m); if (!free(p, far ? 16 : 26, far ? 16 : 26)) continue;
-    mk(x.m, `<div class="badge ${s}">${ICON[l.k]}</div>`, 500, x, `${far ? 'far' : ''} ${l.lr ? '' : 'other'}`); if (!far) names.push([x, x.m, p.x, p.y + 21]);
+    // Schild auf dem sichtbaren Teil des Lifts, möglichst mittig
+    const far = z < 13.25, num = l.r && l.r !== '0' ? l.r : '', w = (far ? 6 : 26) + (num ? num.length * 7.8 + 7 : far ? 14 : 0), h = far ? 18 : 26;
+    const pts = l.p.map(n => px(ll(n))), run = [];
+    for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], c = pts[k], n = Math.max(1, Math.round(a.distanceTo(c) / 9)); for (let t = 0; t < n; t++) { const q = { x: a.x + (c.x - a.x) * t / n, y: a.y + (c.y - a.y) * t / n }; if (q.x > w / 2 && q.y > 15 && q.x < size.x - w / 2 && q.y < size.y - 15 && !ui.some(r => q.x > r[0] && q.x < r[2] && q.y > r[1] && q.y < r[3])) run.push(q); } }
+    if (!run.length || (run.length < 4 && pts[0].distanceTo(pts.at(-1)) > 40)) continue;
+    const mid = run.length >> 1, spot = run.map((q, i) => [Math.abs(i - mid), q]).sort((a, b) => a[0] - b[0]).find(([, q]) => free(q, w + 2, h + 2)); if (!spot) continue;
+    const p = spot[1], c = map.containerPointToLatLng([p.x, p.y]);
+    mk(c, `<div class="badge ${s} ${far ? 'mini' : ''}">${far && num ? '' : ICON[l.k]}${num ? `<b>${esc(num)}</b>` : ''}</div>`, 500, x, l.lr ? '' : 'other'); if (!far) names.push([x, c, p.x, p.y + 21]);
   }
   if (z >= 13.5 && filt.hut) for (const x of items) if ((x.k === 'hut' || (x.k === 'food' && z >= 15)) && inb(x)) {
     const p = px(x.c); if (!free(p, 22, 22)) continue;
     mk(x.c, `<div class="hu ${x.k}">${ICON[x.k]}</div>`, 400, x); if (z >= 14) names.push([x, x.c, p.x, p.y + 19]);
   }
   // 2. Pistennummern haben Vorrang vor Namen von Liften und Hütten
-  pisteLabels(z, size, taken, hits, box);
+  pisteLabels(z, size, taken, hits, box, ui);
   // 3. Namen, wo noch Platz ist
   for (const [x, c, u, v] of names) if (free({ x: u, y: v }, x.n.length * 7, 14)) mk(c, `<span class="lbl" style="top:${x.k === 'lift' ? 14 : 12}px">${esc(x.n)}</span>`, 200, null);
   if (z >= 12.5) for (const x of items) if (x.k === 'peak' && inb(x) && (z >= 14 || x.c[2] > 1700) && free(px(x.c), x.n.length * 7, 30)) mk(x.c, `<div class="pk">▲ ${esc(x.n)}<br>${x.c[2]} m</div>`, 50, x);
@@ -172,7 +185,7 @@ function marks() {
 // Eine Piste bekommt ihre Nummer, sobald mindestens MINPX ihrer Linie frei sichtbar sind (etwa so lang wie das Schild selbst).
 // Das Schild sitzt möglichst mittig auf dem sichtbaren Stück; lange Stücke bekommen alle EVERY Pixel eins.
 const MINPX = 40, EVERY = 300;
-function pisteLabels(z, size, taken, hits, box) {
+function pisteLabels(z, size, taken, hits, box, ui) {
   if (z < 12.5) return;
   const by = new Map(); let miss = 0, put = 0;
   for (const x of items) if (x.k === 'piste' && (x.r || z >= 14)) for (const i of x.i) {
@@ -183,7 +196,7 @@ function pisteLabels(z, size, taken, hits, box) {
       const a = pts[k - 1], c = pts[k], L = Math.hypot(c.x - a.x, c.y - a.y), n = Math.max(1, Math.round(L / 7));
       if (Math.max(a.x, c.x) < 0 || Math.min(a.x, c.x) > size.x || Math.max(a.y, c.y) < 0 || Math.min(a.y, c.y) > size.y) { run = null; continue; }
       for (let t = 0; t < n; t++) { const q = { x: a.x + (c.x - a.x) * t / n, y: a.y + (c.y - a.y) * t / n, s: L / n, nx: -(c.y - a.y) / (L || 1), ny: (c.x - a.x) / (L || 1) };
-        if (q.x < 4 || q.y < 4 || q.x > size.x - 4 || q.y > size.y - 4 || taken.slice(0, 5).some(r => q.x > r[0] && q.x < r[2] && q.y > r[1] && q.y < r[3])) { run = null; continue; }
+        if (q.x < 4 || q.y < 4 || q.x > size.x - 4 || q.y > size.y - 4 || ui.some(r => q.x > r[0] && q.x < r[2] && q.y > r[1] && q.y < r[3])) { run = null; continue; }
         if (!run) by.get(key).runs.push(run = []); run.push(q); }
     }
   }
@@ -234,7 +247,7 @@ function icon(x) {
   return `<span class="ic ${x.k}">${ICON[x.k] || ''}</span>`;
 }
 function sub(x) {
-  if (x.k === 'lift') { const l = isLift(x); return `${LN[l.t]}${l.lr ? ', ' + (fresh() ? SN[stL(l)] : 'Status von heute fehlt').toLowerCase() : ', nicht in der SkiWelt-Liste'}`; }
+  if (x.k === 'lift') { const l = isLift(x); return `${x.r && x.r !== '0' ? `Nr. ${x.r}, ` : ''}${LN[l.t]}${l.lr ? ', ' + (fresh() ? SN[stL(l)] : 'Status von heute fehlt').toLowerCase() : ', nicht in der SkiWelt-Liste'}`; }
   if (x.k === 'piste') return `${DN[x.d]}${x.lr ? '' : ', ohne Status'}`;
   return `${PK[x.k]}${x.c[2] ? `, ${x.c[2]} m` : ''}`;
 }
@@ -264,15 +277,27 @@ function selectOn(x) {
   const dy = D.nodes[hi][0] >= D.nodes[lo][0] ? 1 : -1; // Schild vom Streckenverlauf weg setzen
   [[hi, 'Oben', dy], [lo, 'Unten', -dy]].forEach(([n, t, d]) => L.marker(ll(n), { icon: L.divIcon({ html: `<div class="mk" style="top:${-22 * d}px"><div class="tag">${t}, ${Math.round(D.nodes[n][2])} m</div></div>`, iconSize: [0, 0] }), interactive: false, zIndexOffset: 1500 }).addTo(gS));
 }
+// Pisten, die an der Bergstation beginnen oder vorbeiführen
+function from_(l) {
+  const T = D.nodes[l.p.at(-1)], out = [];
+  for (const y of items) if (y.k === 'piste') { let b = 1e9; for (const i of y.i) { const p = D.pistes[i].p; for (let k = 0; k < p.length - 4; k++) { const n = D.nodes[p[k]]; if (Math.abs(n[0] - T[0]) > .002 || n[2] > T[2] + 12) continue; const m = Route.dist(n, T); if (m < b && (k < 4 || m < 60)) b = m; } } if (b < 140) out.push([b, y]); }
+  return out.sort((a, b) => a[0] - b[0]).slice(0, 10).map(a => a[1]);
+}
 function hit(x, move) {
   if (!x) return; if (pick) { setPoint(x); return; } if (nav) return;
   cur = x; selectOn(x);
   const track = x.k === 'lift' || x.k === 'piste'; if (move && !track) fly(x.c, x.k === 'place' ? 14 : 15.5);
   let b = '';
   if (x.k === 'lift') {
-    const l = isLift(x), a = D.nodes[l.p[0]][2], z = D.nodes[l.p.at(-1)][2], s = stL(l);
-    b = `<dl class="facts">${l.lr ? (fresh() ? fact('Status', SN[s], 'st-' + s) : fact('Status', 'Heute unbekannt')) : fact('Status', 'Unbekannt')}${fact('Lifttyp', LN[l.t] + (l.o > 1 ? `, ${l.o} Plätze` : ''))}${fact('Nummer', esc(l.r))}${fact('Länge', km(x.len))}${fact('Unten', `${Math.round(a)} m`)}${fact('Oben', `${Math.round(z)} m`)}${fact('Fahrt', l.both ? 'Bergauf, meist auch bergab' : 'Nur bergauf')}</dl>`;
-    b += `<p class="mut">${!l.lr ? 'Dieser Lift steht nicht in der Statusliste der SkiWelt. Er kann zu einem anderen Skigebiet gehören und einen anderen Skipass brauchen.' : fresh() ? `Stand ${stamp()}, Quelle LiftRadar.` : status ? `Letzter bekannter Stand: ${SN[s].toLowerCase()} (${stamp()}).` : ''}</p>`;
+    const l = isLift(x), a = D.nodes[l.p[0]][2], z = D.nodes[l.p.at(-1)][2], s = stL(l), h = hoursOf(l), t = nowMin(), own = mine.l[l.id];
+    const zeit = h ? `${h[0]} bis ${h[1]} Uhr` : '';
+    b = `<dl class="facts">${fact('Status', l.lr ? fresh() ? SN[s] : 'Heute unbekannt' : 'Unbekannt', fresh() ? 'st-' + s : '')}${l.lr ? fact('Betriebszeit', zeit || 'Nicht bekannt') : ''}</dl>
+    ${h && s !== 'closed' ? `<p class="${t >= mins(h[0]) && t < mins(h[1]) - 45 ? 'mut' : 'warn'}">${t < mins(h[0]) ? `Öffnet laut Plan um ${h[0]} Uhr.` : t >= mins(h[1]) ? 'Laut Plan hat der Lift für heute schon geschlossen.' : `Schließt laut Plan in ${min((mins(h[1]) - t) * 60)}.`}</p>` : ''}
+    <div class="acts"><button class="btn go" data-a="to">Route hierher</button><button class="btn" data-a="from">Als Start</button></div>
+    <dl class="facts">${fact('Lifttyp', LN[l.t])}${fact('Plätze', l.o > 1 ? (l.k === 'gondola' ? `${l.o} je Kabine` : l.t === 'mixed_lift' ? `Bis zu ${l.o}` : `${l.o} je Sessel`) : '')}${fact('Fahrzeit', l.s ? `${min(l.s)}` : '')}${fact('Länge', km(x.len))}${fact('Unten', `${Math.round(a)} m`)}${fact('Oben', `${Math.round(z)} m`)}${fact('Höhenunterschied', `${Math.round(z - a)} m`)}${fact('Kapazität', l.c ? `${l.c.toLocaleString('de-DE')} Personen/h` : '')}${l.k === 'chair' ? fact('Wetterhaube', l.bub == null ? '' : l.bub ? 'Ja' : 'Nein') : ''}${fact('Sitzheizung', l.heat == null ? '' : l.heat ? 'Ja' : 'Nein')}${fact('Fahrt', l.both ? 'Bergauf, meist auch bergab' : 'Nur bergauf')}</dl>
+    ${own ? `<dl class="facts">${fact('Dein Schnitt beim Anstehen', dur(own.wait))}${fact('Deine Fahrzeit', dur(own.ride))}${fact('Fahrten', own.n)}</dl>` : ''}`;
+    const top = from_(l); if (top.length) b += `<h3>Pisten ab oben</h3><div class="chips pi">${top.map(y => `<button data-j="${items.indexOf(y)}"><span class="pn ${y.d}">${esc(y.r || '')}</span>${esc(y.n)}</button>`).join('')}</div>`;
+    b += `<p class="mut">${!l.lr ? 'Dieser Lift steht nicht in der Statusliste der SkiWelt. Er kann zu einem anderen Skigebiet gehören und einen anderen Skipass brauchen.' : `${fresh() ? `Status: Stand ${stamp()}, LiftRadar.` : status ? `Letzter bekannter Status: ${SN[s].toLowerCase()} (${stamp()}).` : ''}${h ? ` Betriebszeit: Stand ${hoursDay()}, laut <a href="${esc(HOURS.source)}">wilderkaiser.info</a>. Sie kann sich ändern, es gilt der Aushang.` : ''}`}</p>`;
   } else if (x.k === 'piste') {
     const s = x.i.map(i => stP(D.pistes[i])), u = s.every(v => v === s[0]) ? s[0] : 'part', z = x.i.flatMap(i => [D.nodes[D.pistes[i].p[0]][2], D.nodes[D.pistes[i].p.at(-1)][2]]);
     b = `<dl class="facts">${fact('Status', fresh() ? SN[u] === SN.part && !s.includes('closed') ? 'Teils ohne Status' : SN[u] : 'Heute unbekannt', fresh() ? 'st-' + u : '')}${fact('Schwierigkeit', DN[x.d])}${fact('Nummer', esc(x.r))}${fact('Länge auf der Karte', km(x.i.reduce((a, i) => a + D.pistes[i].len, 0)))}${fact('Oben', `${Math.round(Math.max(...z))} m`)}${fact('Unten', `${Math.round(Math.min(...z))} m`)}${x.i.every(i => D.pistes[i].both) ? fact('Verlauf', 'Fast eben') : ''}</dl>${status ? `<p class="mut">Stand ${stamp()}, Quelle LiftRadar.</p>` : ''}${myTimes(x)}`;
@@ -281,7 +306,7 @@ function hit(x, move) {
     b = `<dl class="facts">${fact('Art', PK[x.k])}${fact('Höhe', x.c[2] && x.c[2] + ' m')}${fact('Telefon', x.tel && `<a href="tel:${esc(x.tel.replace(/[^+\d]/g, ''))}">${esc(x.tel)}</a>`)}</dl>${x.k === 'hut' || x.k === 'food' ? '<p class="mut">Ob heute geöffnet ist, weiß die Karte nicht. Ruf im Zweifel kurz an.</p>' : ''}`;
     if (web) b += `<div class="acts">${web}</div>`;
   }
-  sheet(`${head(icon(x), esc(x.n))}${b}<div class="acts"><button class="btn go" data-a="to">Route hierher</button><button class="btn" data-a="from">Als Start</button></div>`);
+  sheet(`${head(icon(x), (x.k === 'lift' && x.r && x.r !== '0' ? `${esc(x.r)} ` : '') + esc(x.n))}${b}${x.k === 'lift' ? '' : '<div class="acts"><button class="btn go" data-a="to">Route hierher</button><button class="btn" data-a="from">Als Start</button></div>'}`, 'info');
   // Lift oder Piste ganz zeigen, damit oben und unten im Bild sind
   if (move && track) { follow = false; fit_(L.latLngBounds((x.k === 'lift' ? [D.lifts[x.i[0]].p] : x.i.map(i => D.pistes[i].p)).flat().map(ll)), { paddingTopLeft: [innerWidth >= 760 ? 430 : 40, 150], paddingBottomRight: [80, innerWidth < 760 ? $('sheet').offsetHeight + 40 : 50], maxZoom: 16 }); }
 }
@@ -305,9 +330,20 @@ function calc() {
   route = Route.find(G, a, b, { max: +opt.max, closed: closedFn(opt), cost: ownCost() });
   if (!route.err) paintRoute(true);
 }
-const stepName = s => s.t === 'walk' ? 'Zu Fuß' : s.t === 'lift' ? D.lifts[s.f].n || LN[D.lifts[s.f].t] : (p => p.n ? p.n : p.r ? `Piste ${p.r}` : 'Verbindungspiste')(D.pistes[s.f]);
+const said = i => Say.say(D, route.steps, i, to && to.n);
 const stepIcon = s => s.t === 'walk' ? `<span class="ic place">${ICON.walk}</span>` : s.t === 'lift' ? `<span class="ic ${cls(D.lifts[s.f])}">${ICON[D.lifts[s.f].k]}</span>` : `<span class="ic ${s.d}">${esc((D.pistes[s.f].r || '').length < 5 ? D.pistes[s.f].r : '')}</span>`;
-const stepSub = s => s.t === 'walk' ? `${km(s.m)}, ${min(s.s)}` : s.t === 'lift' ? `${s.down ? 'Talfahrt mit der ' : ''}${LN[D.lifts[s.f].t]}, etwa ${min(s.s)} mit Einstieg${fresh() && stL(D.lifts[s.f]) === 'open' ? ', offen' : stL(D.lifts[s.f]) === 'closed' ? ', geschlossen' : ', Status unbekannt'}` : `${DN[s.d]}, ${km(s.m)}`;
+function stepSub(s, i) {
+  const a = said(i), o = [a.t];
+  if (s.t === 'lift') { const l = D.lifts[s.f], h = hoursOf(l), q = stL(l); o.push(`${LN[l.t]}, etwa ${min(s.s)} mit Einstieg.`, fresh() && q === 'open' ? `Offen${h ? `, Betrieb bis ${h[1]} Uhr` : ''}.` : q === 'closed' ? 'Geschlossen.' : `Status unbekannt${h ? `, Betrieb laut Plan bis ${h[1]} Uhr` : ''}.`); }
+  else if (s.t === 'piste') { const p = D.pistes[s.f]; o.push(`${p.r && p.n && !/^Piste/.test(p.n) ? p.n + ', ' : ''}${km(s.m)}.`); }
+  else o.push(`${km(s.m)}, ${min(s.s)}.`);
+  return esc(o.filter(Boolean).join(' '));
+}
+// Lifte, die laut Plan schon zu wären, wenn man jetzt losfährt
+function late() {
+  const n = nowMin(); if (n < 7 * 60 || n > 16 * 60 + 45) return []; let t = n; const out = [];
+  for (const s of route.steps) { if (s.t === 'lift') { const h = hoursOf(D.lifts[s.f]); if (h && t > mins(h[1]) - 5) out.push([D.lifts[s.f], h[1]]); } t += s.s / 60; } return out;
+}
 function paintRoute(fit) {
   gR.clearLayers(); const all = [];
   route.steps.forEach(s => { const p = s.pts.map(q => [q[0], q[1]]); all.push(...p); L.polyline(p, { renderer: rR, pane: 'route', color: '#12304f', weight: 11, opacity: .95, interactive: false }).addTo(gR); });
@@ -322,8 +358,9 @@ function planSheet() {
     const n = route.steps.filter(s => s.t === 'lift'), un = n.filter(s => !fresh() || stL(D.lifts[s.f]) !== 'open').length, pm = route.steps.filter(s => s.t === 'piste').reduce((a, s) => a + s.m, 0);
     r = `<div class="sum">${min(route.s)}<small>${n.length} ${n.length === 1 ? 'Lift' : 'Lifte'}, ${km(pm)} Piste. ${ownCost() ? `Berechnet mit den Zeiten von ${esc(prof().n)}, wo es welche gibt. Ohne Pausen.` : 'Geschätzte Zeit ohne Pausen und lange Schlangen.'}</small></div>
     ${un ? `<p class="warn">${un === n.length ? 'Für die Lifte dieser Route fehlt ein bestätigter Status von heute.' : `Bei ${un} ${un === 1 ? 'Lift' : 'Liften'} dieser Route ist nicht bestätigt, dass er heute offen ist.`}</p>` : ''}
+    ${late().slice(0, 2).map(([l, h]) => `<p class="warn">Lift ${esc(Say.lift(l))} schließt laut Plan um ${h} Uhr. Wenn du jetzt startest, kommst du dort sehr knapp oder zu spät an.</p>`).join('')}
     <div class="acts"><button class="btn go" data-a="go">Navigation starten</button></div>
-    <div class="steps">${route.steps.map((s, i) => `<button class="row" data-s="${i}">${stepIcon(s)}<span class="tx"><b>${esc(stepName(s))}</b><small>${stepSub(s)}</small></span></button>`).join('')}</div>`;
+    <div class="steps">${route.steps.map((s, i) => `<button class="row" data-s="${i}">${stepIcon(s)}<span class="tx"><b>${esc(said(i).h)}</b><small>${stepSub(s, i)}</small></span></button>`).join('')}</div>`;
   }
   sheet(`${head('', 'Route planen')}
   <div class="fields"><button class="fld ${pick === 'from' ? 'act' : ''}" data-a="pf"><span>Start</span><b>${label(from)}</b></button><button class="fld ${pick === 'to' ? 'act' : ''}" data-a="pt"><span>Ziel</span><b>${label(to, 1)}</b></button></div>
@@ -355,8 +392,10 @@ function focusStep() { const s = route.steps[nav.i]; if (!me && s) fit_(L.latLng
 function navSheet(rest) {
   const s = route.steps[nav.i], n = route.steps[nav.i + 1]; if (!s) return;
   const left = route.steps.slice(nav.i).reduce((a, x) => a + x.s, 0) - (rest != null ? s.s * (1 - Math.min(1, rest / (s.m || 1))) : 0);
-  sheet(`<div class="now">${stepIcon(s)}<div style="flex:1"><b>${esc(stepName(s))}</b><span>${rest != null ? `noch ${km(rest)}` : stepSub(s)}</span></div><button class="x" data-a="stop" aria-label="Navigation beenden">×</button></div>
-  <p class="mut">${n ? `Danach: ${esc(stepName(n))}${n.t === 'piste' ? `, ${DN[n.d]}` : ''}` : `Danach: Ziel ${esc(to.n)}`}. Noch etwa ${min(left)}.</p>
+  const A = said(nav.i), B = n && said(nav.i + 1), soon = rest != null && rest < 250;
+  sheet(`<div class="now">${stepIcon(s)}<div style="flex:1"><b>${esc(A.h)}</b><span>${rest != null ? `Noch ${km(rest)}` : km(s.m)}${A.t ? `. ${esc(A.t)}` : ''}</span></div><button class="x" data-a="stop" aria-label="Navigation beenden">×</button></div>
+  <div class="nxt ${soon ? 'soon' : ''}">${n ? stepIcon(n) : ''}<div><b>${soon ? `In ${km(rest)}` : 'Danach'}: ${n ? esc(B.short) : `Ziel ${esc(to.n)}`}</b>${n && B.t ? `<span>${esc(B.t)}</span>` : ''}</div></div>
+  <p class="mut">Noch etwa ${min(left)} bis ${esc(to.n)}.</p>
   <div class="acts"><button class="btn" data-a="prev">Zurück</button><button class="btn" data-a="next">Weiter</button></div>`, 'nav');
 }
 function navTick() {
@@ -415,7 +454,7 @@ function ownCost() {
   if (!ps.length && !ls.length) return null;
   return e => {
     if (e.t === 'piste') { const g = M.gid[e.f], x = g && mine.p[g], b = by[D.pistes[e.f].d], v = x && x.m > 300 ? x.m / x.ms * 1000 : b && b.m > 1000 ? b.m / b.ms * 1000 : 0; return v > .5 && e.s <= e.m / (Route.SPEED[D.pistes[e.f].d] || 6) + .01 ? e.m / v : e.s; }
-    if (e.t === 'lift') { const o = mine.l[D.lifts[e.f].id], plain = e.m / (Route.LIFT[D.lifts[e.f].t] || 3); return (o ? o.wait / 1000 + Math.max(plain * .5, Math.min(plain * 2, o.ride / 1000)) : wait != null ? wait + plain : Route.BOARD + plain) + (e.down ? 600 : 0); }
+    if (e.t === 'lift') { const o = mine.l[D.lifts[e.f].id], L_ = D.lifts[e.f], plain = Route.rideTime(L_, e.m, L_.len || (L_.len = items.find(q => q.k === 'lift' && q.i[0] === e.f).len)); return (o ? o.wait / 1000 + Math.max(plain * .5, Math.min(plain * 2, o.ride / 1000)) : wait != null ? wait + plain : Route.BOARD + plain) + (e.down ? 600 : 0); }
     return e.s;
   };
 }
@@ -534,6 +573,7 @@ function info() {
   sheet(`${head('', 'Über diese Karte')}
   <p>Private, inoffizielle Karte. Sie gehört nicht zur SkiWelt Wilder Kaiser – Brixental. Vor Ort gelten immer die Schilder, Sperren und Auskünfte der Bergbahnen.</p>
   <p><b>Liftstatus:</b> ${status ? `Stand ${stamp()}` : 'zurzeit nicht verfügbar'}, von <a href="https://liftradar.eu">LiftRadar (liftradar.eu)</a>, CC BY 4.0, nach Angaben von skimap.skiwelt.at. LiftRadar aktualisiert etwa um 8:20, 9:40 und 13:40 Uhr. Kurzfristige Sperren können fehlen.</p>
+  ${HOURS ? `<p><b>Betriebszeiten:</b> Stand ${hoursDay()}, laut <a href="${esc(HOURS.source)}">wilderkaiser.info</a>. Sie werden nicht automatisch aktualisiert.</p>` : ''}
   <p><b>Karte:</b> Daten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL), Stand ${new Date(D.osm).toLocaleDateString('de-DE')}. Neuere Änderungen fehlen. ${n} Lifte haben einen Status.</p>
   <p><b>Gelände:</b> <a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a>, Höhendaten Österreich: offene Daten Österreichs, Digitales Geländemodell (DGM).</p>
   <p><b>Routen:</b> Zeiten und Tempo sind geschätzt. Verbindungen zwischen Pisten und Liften berechnet die Karte aus der Nähe, sie können im Einzelfall falsch sein.</p>
@@ -557,6 +597,7 @@ $('sheet').addEventListener('click', e => {
   const s = e.target.closest('[data-s]'); if (s) { const p = route.steps[s.dataset.s].pts; fit_(L.latLngBounds(p.map(q => [q[0], q[1]])), { paddingTopLeft: [innerWidth >= 760 ? 430 : 40, 120], paddingBottomRight: [80, innerWidth < 760 ? innerHeight * .64 : 40], maxZoom: 16.5 }); return; }
   const pb = e.target.closest('[data-p]'), rb = e.target.closest('[data-r]'), gb = e.target.closest('[data-g]');
   if (pb) { pid = +pb.dataset.p; store.set('pid', pid); ask = ''; loadRecs().then(trips); return; }
+  const jb = e.target.closest('[data-j]'); if (jb) { hit(items[+jb.dataset.j], true); return; }
   if (rb) { ask = ''; recSheet(recs.find(r => r.id === +rb.dataset.r)); return; } if (gb) { pisteTimes(gb.dataset.g); return; }
   const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
   ({

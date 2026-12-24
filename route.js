@@ -11,6 +11,7 @@
   };
   const walk = (m, climb) => m / 0.8 + Math.max(0, climb) * 8;
 
+  const rideTime = (l, m, all) => l.s ? l.s * m / all : m / (LIFT[l.t] || 3); // gemessene Fahrzeit aus den Kartendaten, sonst Annahme
   function build(d) {
     const N = d.nodes, adj = N.map(() => []), used = new Uint8Array(N.length);
     const add = (a, b, e) => { adj[a].push({ to: b, ...e }); used[a] = used[b] = 1; };
@@ -29,7 +30,7 @@
         const a = Math.min(st[x], st[y]), b = Math.max(st[x], st[y]), m = at[b] - at[a];
         const path = l.p.slice(a, b + 1); if (x > y) path.reverse();
         // Talfahrt mit der Gondel ist möglich, aber nur Notlösung (Aufschlag).
-        add(path[0], path[path.length - 1], { t: 'lift', f: i, m, s: BOARD + m / (LIFT[l.t] || 3) + (x > y ? 600 : 0), down: x > y, path });
+        add(path[0], path[path.length - 1], { t: 'lift', f: i, m, s: BOARD + rideTime(l, m, at[at.length - 1]) + (x > y ? 600 : 0), down: x > y, path });
       }
     });
     d.links.forEach(([a, b]) => {
@@ -99,13 +100,13 @@
     const eat = (a, b, front) => { a.m += b.m; a.s += b.s; a.pts = front ? b.pts.concat(a.pts) : a.pts.concat(b.pts); };
     let hold = null;
     for (const s of steps) {
-      if (s.t === 'piste') s.d = P(s).d;
+      if (s.t === 'piste') { s.d = P(s).d; s.dm = { [s.d]: s.m }; }
       const a = out[out.length - 1], tiny = (s.t === 'walk' && s.m < 40) || (s.t === 'piste' && (s.m < 40 || (!P(s).n && !P(s).r && s.m < 250)));
       if (tiny) { if (a && a.t !== 'lift') eat(a, s); else if (hold) eat(hold, s); else hold = s; continue; }
       if (hold) { if (s.t !== 'lift') eat(s, hold, true); else out.push(hold); hold = null; }
       const b = out[out.length - 1];
       if (b && b.t === 'piste' && s.t === 'piste' && ((P(b).r && P(b).r === P(s).r) || (P(b).n && P(b).n === P(s).n))) {
-        eat(b, s); if (RANK[s.d] > RANK[b.d]) b.d = s.d; if (!P(b).n && P(s).n) b.f = s.f;
+        eat(b, s); for (const k in s.dm) b.dm[k] = (b.dm[k] || 0) + s.dm[k]; b.d = Object.keys(b.dm).reduce((x, y) => b.dm[y] > b.dm[x] ? y : x); if (!P(b).n && P(s).n) b.f = s.f;
       } else if (b && b.t === 'walk' && s.t === 'walk') eat(b, s);
       else out.push(s);
     }
@@ -113,6 +114,6 @@
     // Winzige Verbindungen zwischen zwei Liften nicht einzeln ansagen
     return { steps: out, s: steps.reduce((a, x) => a + x.s, 0), m: steps.reduce((a, x) => a + x.m, 0) };
   }
-  const api = { build, find, snap, dist, RANK, SPEED, LIFT, BOARD };
+  const api = { build, find, snap, dist, RANK, SPEED, LIFT, BOARD, rideTime };
   if (typeof module !== 'undefined') module.exports = api; else root.Route = api;
 })(typeof self !== 'undefined' ? self : this);

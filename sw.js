@@ -1,7 +1,7 @@
 // Speichert alle Dateien der Karte auf dem Gerät. Bei jeder Änderung an der Seite V erhöhen.
-const V = 'pk-3';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'route.js', 'track.js', 'manifest.webmanifest', 'icon-192.png', 'vendor/leaflet.js', 'vendor/leaflet.css',
-  'vendor/barlow-latin-500-normal.woff2', 'vendor/barlow-latin-600-normal.woff2', 'vendor/barlow-latin-700-normal.woff2', 'data/map.json', 'data/status.json', 'data/relief.webp'];
+const V = 'pk-4';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'route.js', 'track.js', 'say.js', 'manifest.webmanifest', 'icon-192.png', 'vendor/leaflet.js', 'vendor/leaflet.css',
+  'vendor/barlow-latin-500-normal.woff2', 'vendor/barlow-latin-600-normal.woff2', 'vendor/barlow-latin-700-normal.woff2', 'data/map.json', 'data/status.json', 'data/hours.json', 'data/relief.webp'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('pk-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

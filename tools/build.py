@@ -55,6 +55,12 @@ for e in E:
     k=kind(t['aerialway']);both=k=='gondola' and t.get('oneway')!='yes' or t.get('oneway')=='no' and k=='gondola'
     st=[0]+[i for i in range(1,len(p)-1) if k=='gondola' and ids[i] in stn]+[len(p)-1]
     lifts.append(dict(id=e['id'],n=t.get('name') or '',r=t.get('ref') or '',t=t['aerialway'],k=k,o=int(t['aerialway:occupancy']) if t.get('aerialway:occupancy','').isdigit() else None,c=int(t['aerialway:capacity']) if t.get('aerialway:capacity','').isdigit() else None,both=both,stops=st,p=p))
+    L=sum(dist(nodes[a],nodes[b]) for a,b in zip(p,p[1:]))
+    try: du=float(t.get('aerialway:duration',''))*60
+    except ValueError: du=0
+    if du and .3<L/du<9: lifts[-1]['s']=round(du)   # Fahrzeit laut OSM in Sekunden
+    for k,q in (('aerialway:bubble','bub'),('aerialway:heating','heat')):
+        if t.get(k) in('yes','no'): lifts[-1][q]=t[k]=='yes'
 # Zuordnung zu LiftRadar: Nummer + Name + Höhe + Länge
 def sim(a,b): return difflib.SequenceMatcher(None,norm(a),norm(b)).ratio()
 cand=[]
