@@ -328,10 +328,15 @@ function calc() {
   if (!from || !to) return;
   const a = endpoint(from, false), b = endpoint(to, true); if (!a) { route = { err: 'gps' }; return; }
   route = Route.find(G, a, b, { max: +opt.max, closed: closedFn(opt), cost: ownCost() });
-  if (!route.err) paintRoute(true);
+  if (!route.err) { route.steps = Say.tidy(D, route.steps); paintRoute(true); }
 }
 const said = i => Say.say(D, route.steps, i, to && to.n);
-const stepIcon = s => s.t === 'walk' ? `<span class="ic place">${ICON.walk}</span>` : s.t === 'lift' ? `<span class="ic ${cls(D.lifts[s.f])}">${ICON[D.lifts[s.f].k]}</span>` : `<span class="ic ${s.d}">${esc((D.pistes[s.f].r || '').length < 5 ? D.pistes[s.f].r : '')}</span>`;
+const stepIcon = (s, i) => {
+  if (s.t === 'walk') return `<span class="ic place">${ICON.walk}</span>`;
+  if (s.t === 'lift') { const l = D.lifts[s.f]; return `<span class="ic ${l.r ? 'lf ' : ''}${cls(l)}">${ICON[l.k]}${l.r ? `<i>${esc(l.r)}</i>` : ''}</span>`; }
+  const r = D.pistes[s.f].r, g = !r && Say.target(D, route.steps, i), q = g && g.t === 'piste' && D.pistes[g.f].r;
+  return `<span class="ic ${s.d}">${esc(r ? r.length < 5 ? r : '' : q && q.length < 4 ? '→' + q : '→')}</span>`;
+};
 function stepSub(s, i) {
   const a = said(i), o = [a.t];
   if (s.t === 'lift') { const l = D.lifts[s.f], h = hoursOf(l), q = stL(l); o.push(`${LN[l.t]}, etwa ${min(s.s)} mit Einstieg.`, fresh() && q === 'open' ? `Offen${h ? `, Betrieb bis ${h[1]} Uhr` : ''}.` : q === 'closed' ? 'Geschlossen.' : `Status unbekannt${h ? `, Betrieb laut Plan bis ${h[1]} Uhr` : ''}.`); }
@@ -360,7 +365,7 @@ function planSheet() {
     ${un ? `<p class="warn">${un === n.length ? 'Für die Lifte dieser Route fehlt ein bestätigter Status von heute.' : `Bei ${un} ${un === 1 ? 'Lift' : 'Liften'} dieser Route ist nicht bestätigt, dass er heute offen ist.`}</p>` : ''}
     ${late().slice(0, 2).map(([l, h]) => `<p class="warn">Lift ${esc(Say.lift(l))} schließt laut Plan um ${h} Uhr. Wenn du jetzt startest, kommst du dort sehr knapp oder zu spät an.</p>`).join('')}
     <div class="acts"><button class="btn go" data-a="go">Navigation starten</button></div>
-    <div class="steps">${route.steps.map((s, i) => `<button class="row" data-s="${i}">${stepIcon(s)}<span class="tx"><b>${esc(said(i).h)}</b><small>${stepSub(s, i)}</small></span></button>`).join('')}</div>`;
+    <div class="steps">${route.steps.map((s, i) => `<button class="row" data-s="${i}">${stepIcon(s, i)}<span class="tx"><b>${esc(said(i).h)}</b><small>${stepSub(s, i)}</small></span></button>`).join('')}</div>`;
   }
   sheet(`${head('', 'Route planen')}
   <div class="fields"><button class="fld ${pick === 'from' ? 'act' : ''}" data-a="pf"><span>Start</span><b>${label(from)}</b></button><button class="fld ${pick === 'to' ? 'act' : ''}" data-a="pt"><span>Ziel</span><b>${label(to, 1)}</b></button></div>
@@ -393,8 +398,8 @@ function navSheet(rest) {
   const s = route.steps[nav.i], n = route.steps[nav.i + 1]; if (!s) return;
   const left = route.steps.slice(nav.i).reduce((a, x) => a + x.s, 0) - (rest != null ? s.s * (1 - Math.min(1, rest / (s.m || 1))) : 0);
   const A = said(nav.i), B = n && said(nav.i + 1), soon = rest != null && rest < 250;
-  sheet(`<div class="now">${stepIcon(s)}<div style="flex:1"><b>${esc(A.h)}</b><span>${rest != null ? `Noch ${km(rest)}` : km(s.m)}${A.t ? `. ${esc(A.t)}` : ''}</span></div><button class="x" data-a="stop" aria-label="Navigation beenden">×</button></div>
-  <div class="nxt ${soon ? 'soon' : ''}">${n ? stepIcon(n) : ''}<div><b>${soon ? `In ${km(rest)}` : 'Danach'}: ${n ? esc(B.short) : `Ziel ${esc(to.n)}`}</b>${n && B.t ? `<span>${esc(B.t)}</span>` : ''}</div></div>
+  sheet(`<div class="now">${stepIcon(s, nav.i)}<div style="flex:1"><b>${esc(A.h)}</b><span>${rest != null ? `Noch ${km(rest)}` : km(s.m)}${A.t ? `. ${esc(A.t)}` : ''}</span></div><button class="x" data-a="stop" aria-label="Navigation beenden">×</button></div>
+  <div class="nxt ${soon ? 'soon' : ''}">${n ? stepIcon(n, nav.i + 1) : ''}<div><b>${soon ? `In ${km(rest)}` : 'Danach'}: ${n ? esc(B.short) : `Ziel ${esc(to.n)}`}</b>${n && B.t ? `<span>${esc(B.t)}</span>` : ''}</div></div>
   <p class="mut">Noch etwa ${min(left)} bis ${esc(to.n)}.</p>
   <div class="acts"><button class="btn" data-a="prev">Zurück</button><button class="btn" data-a="next">Weiter</button></div>`, 'nav');
 }
@@ -579,6 +584,7 @@ function info() {
   <p><b>Routen:</b> Zeiten und Tempo sind geschätzt. Verbindungen zwischen Pisten und Liften berechnet die Karte aus der Nähe, sie können im Einzelfall falsch sein.</p>
   <p><b>Aufzeichnungen:</b> Profile, Zeiten und Standortverlauf bleiben auf diesem Gerät und werden nirgends hochgeladen. Alle Zeiten kommen aus GPS-Punkten und können einige Sekunden abweichen.</p>
   <p><b>Ohne Empfang:</b> ${offline ? 'Die Karte ist auf diesem Gerät gespeichert.' : 'Auf diesem Gerät noch nicht gespeichert.'} Am iPhone: in Safari auf „Teilen“ und „Zum Home-Bildschirm“ tippen, dann einmal mit Empfang vom Home-Bildschirm öffnen.</p>
+  ${ver ? `<p>Version ${ver.slice(3)}</p>` : ''}
   <div class="acts"><button class="btn" data-a="pull">Status neu abrufen</button></div>`);
 }
 
@@ -628,7 +634,13 @@ $('bfile').onchange = e => { if (e.target.files[0]) restore(e.target.files[0]); 
 addEventListener('pagehide', () => flush());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState !== 'visible') return; paintStat(); pullLive(); if (nav || rec) lock(); });
-addEventListener('online', () => pullLive());
+addEventListener('online', () => { pullLive(); lookUp(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lookUp(); renew(); });
+
+/* ---------- Neue Version: sofort laden, aber nie mitten in Navigation, Aufzeichnung oder Eingabe ---------- */
+let swr = null, newer = false, ver = '';
+function lookUp() { swr?.update().catch(() => {}); }
+function renew() { if (!newer || nav || rec || route || $('q').value || !$('sheet').hidden) return; newer = false; location.reload(); }
 
 (async () => {
   try {
@@ -639,7 +651,10 @@ addEventListener('online', () => pullLive());
   } catch { $('load').innerHTML = '<b>Die Karte konnte nicht geladen werden.</b><span>Prüfe den Empfang und lade die Seite neu.</span>'; return; }
   G = Route.build(D); index(); await loadStatus(); initMap(); draw(); paintStat(); $('load').remove(); pullLive();
   M = Track.prepare(D); try { await openDb(); } catch { db = null; } if (db) try { await resume(); } catch (e) { console.error(e); }
-  setInterval(() => { paintStat(); pullLive(); }, 10 * 60e3);
-  if ('serviceWorker' in navigator) try { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const first = !store.get('off'); offline = true; store.set('off', 1); if (first) toast('Karte gespeichert. Sie funktioniert jetzt auch ohne Empfang.'); } catch {}
+  setInterval(() => { paintStat(); pullLive(); lookUp(); }, 10 * 60e3); setInterval(renew, 15e3);
+  if ('serviceWorker' in navigator) try { 
+    const old = navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (old) { newer = true; renew(); } });
+    swr = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; ver = (await caches.keys()).filter(k => k.startsWith('pk-')).pop() || '';
+    const first = !store.get('off'); offline = true; store.set('off', 1); if (first) toast('Karte gespeichert. Sie funktioniert jetzt auch ohne Empfang.'); } catch {}
 })();
 }

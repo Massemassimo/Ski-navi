@@ -107,3 +107,5 @@ h3{font-size:18px;margin:22px 0 0}.tim{text-align:right;flex:none;font-variant-n
 .nxt.soon{background:var(--sig);color:var(--ink)}
 #sheet a:not(.btn){color:#0b4f9e}
 @media(max-width:759px){#sheet.info{max-height:46dvh}}
+.ic.lf{border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}.ic.lf svg{width:50%;height:50%}.ic.lf i{font-style:normal;font-size:12px}
+#sheet.nav .now .ic.lf{height:58px;border-radius:12px}#sheet.nav .now .ic.lf i{font-size:18px}

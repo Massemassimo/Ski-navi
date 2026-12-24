@@ -30,16 +30,28 @@
   }
 
   // Richtung am Beginn einer Piste
-  function heading(d, g, steps, i) {
+  function heading(d, steps, i, no) {
     if (!i) return ''; const s = steps[i], prev = steps[i - 1], A = prev.pts.map(xy), B = s.pts.map(xy), j = B[0];
     const din = sub(j, back(A, 60)), dout = sub(ahead(B, 60), j); if (len(din) < 15 || len(dout) < 15) return '';
     const w = turn(din, dout);
     if (prev.t === 'lift') return Math.abs(w) < 30 ? 'Oben geradeaus' : Math.abs(w) > 150 ? 'Oben umdrehen, zurück talwärts' : `Oben ${w > 0 ? 'links' : 'rechts'}`;
     if (prev.t !== 'piste') return '';
     // Gibt es an der Gabelung überhaupt eine Alternative?
-    const alt = []; d.pistes.forEach((p, f) => { if (f === s.f || (p.r && p.r === d.pistes[s.f].r)) return; for (let k = 0; k < p.p.length - 1; k++) { const q = xy(d.nodes[p.p[k]]); if (len(sub(q, j)) < 30) { const v = sub(ahead(p.p.slice(k).map(n => xy(d.nodes[n])), 60), q); if (len(v) > 25) { const a = turn(din, v); if (Math.abs(a) < 130 && Math.abs(a - w) > 18) alt.push(a); } break; } } });
+    const alt = []; d.pistes.forEach((p, f) => { if (f === s.f || (p.r && p.r === d.pistes[s.f].r)) return; for (let k = 0; k < p.p.length - 1; k++) { const q = xy(d.nodes[p.p[k]]); if (len(sub(q, j)) < 30) { const v = sub(ahead(p.p.slice(k).map(n => xy(d.nodes[n])), 60), q); if (len(v) > 25) { const a = turn(din, v); if (Math.abs(a) < 130 && Math.abs(a - w) > 18) { alt.push(a); if (no && p.r) no.add(piste(p, p.d, true)); } } break; } } });
     if (!alt.length) return Math.abs(w) > 60 ? `Nach ${w > 0 ? 'links' : 'rechts'}` : '';
     return alt.every(a => a < w) ? 'An der Gabelung links' : alt.every(a => a > w) ? 'An der Gabelung rechts' : 'An der Gabelung in der Mitte';
+  }
+  // Nächstes Ziel, das auf Schildern steht: Piste mit Nummer oder Lift
+  const target = (d, steps, i) => steps.slice(i + 1).find(s => s.t === 'lift' || (s.t === 'piste' && d.pistes[s.f].r));
+  // Stücke ohne Nummer hintereinander zusammenfassen, wenn dazwischen keine Gabelung liegt
+  function tidy(d, steps) {
+    const out = [], bare = s => s.t === 'piste' && !d.pistes[s.f].r && !d.pistes[s.f].n;
+    for (const s of steps) {
+      const a = out[out.length - 1];
+      if (a && bare(a) && bare(s) && !heading(d, [a, s], 1)) { a.m += s.m; a.s += s.s; a.pts = a.pts.concat(s.pts.slice(1)); for (const k in s.dm) a.dm[k] = (a.dm[k] || 0) + s.dm[k]; a.d = Object.keys(a.dm).reduce((x, y) => a.dm[y] > a.dm[x] ? y : x); }
+      else out.push(s);
+    }
+    return out;
   }
   const lift = l => `${l.r ? l.r + ' ' : ''}${l.n || 'ohne Namen'}`;
   function say(d, steps, i, goal) {
@@ -50,12 +62,18 @@
       return { h: `Lift ${lift(l)} nehmen`, short: `Lift ${lift(l)}`, t: !w ? '' : w.pos ? `Hier sind ${w.n} Lifte, nimm den ${w.pos}.` : `Hier sind ${w.n} Lifte, achte auf die Nummer. Nicht nehmen: ${o}.`, which: w };
     }
     if (s.t === 'piste') {
-      const p = d.pistes[s.f], dir = heading(d, null, steps, i), extra = Object.keys(s.dm || {}).filter(k => k !== s.d && COLOR[k] !== COLOR[s.d] && s.dm[k] > 40).map(k => k === 'route' ? 'Skiroute' : COLOR[k]);
-      return { h: `Der ${piste(p, s.d, true)} folgen`, short: piste(p, s.d), dir, t: [dir && dir + '.', extra.length ? `Teilweise ${extra.join(' und ')}.` : '', !p.r && n && n.t !== 'walk' ? `Richtung ${n.t === 'lift' ? `Lift ${lift(d.lifts[n.f])}` : piste(d.pistes[n.f], n.d, true)}.` : ''].filter(Boolean).join(' ') };
+      const p = d.pistes[s.f], no = new Set(), dir = heading(d, steps, i, no), extra = Object.keys(s.dm || {}).filter(k => k !== s.d && COLOR[k] !== COLOR[s.d] && s.dm[k] > 40).map(k => k === 'route' ? 'Skiroute' : COLOR[k]);
+      if (!p.r) { // Ohne Nummer kann man keinem Schild folgen, deshalb das nächste beschilderte Ziel nennen
+        const g = target(d, steps, i), name = !g ? goal || 'Ziel' : g.t === 'lift' ? `Lift ${lift(d.lifts[g.f])}` : piste(d.pistes[g.f], g.d), h = `Richtung ${name}`;
+        if (g && g.t === 'piste') no.delete(piste(d.pistes[g.f], g.d, true));
+        const not = /^An der Gabelung/.test(dir) && no.size ? `, nicht der ${[...no].slice(0, 2).join(' oder ')} folgen` : '';
+        return { h, short: h, dir, to: g, t: [dir && dir + not + '.', p.n ? `Über „${p.n}“${COLOR[s.d] ? ` (${COLOR[s.d]})` : ''}, ohne Nummer.` : `${{ blau: 'Blaues', rot: 'Rotes', schwarz: 'Schwarzes' }[COLOR[s.d]] || 'Kurzes'} Stück ohne Nummer.`].filter(Boolean).join(' ') };
+      }
+      return { h: `Der ${piste(p, s.d, true)} folgen`, short: piste(p, s.d), dir, t: [dir && dir + '.', extra.length ? `Teilweise ${extra.join(' und ')}.` : ''].filter(Boolean).join(' ') };
     }
-    const to = !n ? goal ? `bis ${goal}` : 'bis zum Ziel' : n.t === 'lift' ? `zum Lift ${lift(d.lifts[n.f])}` : n.t === 'piste' ? `zur ${piste(d.pistes[n.f], n.d, true)}` : '';
+    const to = !n ? goal ? `bis ${goal}` : 'bis zum Ziel' : n.t === 'lift' ? `zum Lift ${lift(d.lifts[n.f])}` : n.t === 'piste' ? d.pistes[n.f].r ? `zur ${piste(d.pistes[n.f], n.d, true)}` : (g => g ? `Richtung ${g.t === 'lift' ? `Lift ${lift(d.lifts[g.f])}` : piste(d.pistes[g.f], g.d)}` : 'zur Piste')(target(d, steps, i)) : '';
     return { h: `Zu Fuß ${to}`, short: `zu Fuß ${to}`, t: '' };
   }
-  const api = { say, piste, lift, whichLift };
+  const api = { say, tidy, target, piste, lift, whichLift };
   if (typeof module !== 'undefined') module.exports = api; else root.Say = api;
 })(typeof self !== 'undefined' ? self : this);

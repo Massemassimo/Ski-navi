@@ -101,7 +101,7 @@
     let hold = null;
     for (const s of steps) {
       if (s.t === 'piste') { s.d = P(s).d; s.dm = { [s.d]: s.m }; }
-      const a = out[out.length - 1], tiny = (s.t === 'walk' && s.m < 40) || (s.t === 'piste' && (s.m < 40 || (!P(s).n && !P(s).r && s.m < 250)));
+      const a = out[out.length - 1], tiny = (s.t === 'walk' && s.m < 40) || (s.t === 'piste' && (s.m < 40 || (!P(s).n && !P(s).r && s.m < 60)));
       if (tiny) { if (a && a.t !== 'lift') eat(a, s); else if (hold) eat(hold, s); else hold = s; continue; }
       if (hold) { if (s.t !== 'lift') eat(s, hold, true); else out.push(hold); hold = null; }
       const b = out[out.length - 1];

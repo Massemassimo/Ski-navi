@@ -121,6 +121,15 @@ for e in E:
     L=sum(dist(nodes[a],nodes[b]) for a,b in zip(p,p[1:]))
     if abs(z[-1]-z[0])<max(3,.025*L) and t.get('oneway')!='yes': both=True
     pistes.append(dict(id=e['id'],n=n,r=r,d=d,p=p,both=both,lr=[q['id'] for q in m]))
+# Fehlt einem Teilstück die Nummer, gilt die des direkt anschließenden Stücks mit gleichem Namen und gleicher Farbe
+def fillrefs(pistes):
+    key=lambda n:re.sub(r'[^a-zäöüß0-9]','',n.lower());add=[]
+    for p in pistes:
+        if p['r'] or not p['n']: continue
+        m=[q for q in pistes if q['r'] and q['d']==p['d'] and key(q['n'])==key(p['n']) and set(q['p'])&set(p['p'])]
+        if len({q['r'] for q in m})==1: add.append((p,m[0]))
+    for p,q in add: p['r']=q['r'];p['lr']=p['lr'] or q['lr'];print('Nummer ergänzt:',p['n'],p['r'])
+fillrefs(pistes)
 # --- Verbindungen: Liftstationen und Pistenenden mit nahen Punkten verknüpfen
 used=sorted({i for f in pistes+lifts for i in f['p']} - {i for l in lifts for k,i in enumerate(l['p']) if k not in l['stops']})
 P=np.array([nodes[i] for i in used]);cosl=math.cos(math.radians(47.48));XY=np.c_[np.radians(P[:,1])*cosl,np.radians(P[:,0])]*6371000
